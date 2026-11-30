@@ -90,6 +90,7 @@ export function VetSchedule() {
   const [scheduleForm, setScheduleForm] = useState({ animal: '', type: '', date: '', time: '', veterinarian: '' });
   const [formError, setFormError] = useState(null);
   const [feedback, setFeedback] = useState('');
+  const [selectedVetId, setSelectedVetId] = useState('all');
   const lock = useRef(false);
   const start = toKey(startOfWeek(startOfMonth(currentDate)));
   const end = toKey(addDays(startOfWeek(startOfMonth(currentDate)), 41));
@@ -97,12 +98,14 @@ export function VetSchedule() {
   const animalsQuery = useClinicQuery(['animals'], clinicService.animals);
   const appointmentsQuery = useClinicQuery(['appointments', start, end], (options) => clinicService.appointments(start, end, options));
   const vets = vetsQuery.data || [];
+  const activeVetFilter = vets.some((vet) => vet.id === selectedVetId) ? selectedVetId : 'all';
+  const visibleVets = activeVetFilter === 'all' ? vets : vets.filter((vet) => vet.id === activeVetFilter);
   const animals = animalsQuery.data || [];
-  // REQ 05/07: animais inativos continuam no histórico, mas não aparecem para novos agendamentos.
   const activeAnimals = animals.filter((animal) => animal.active);
   const schedule = useMemo(() => {
     const result = {};
     for (const record of appointmentsQuery.data || []) {
+      if (activeVetFilter !== 'all' && record.veterinarian !== activeVetFilter) continue;
       const animal = record.expand?.animal;
       const entry = { ...record, canceled: record.status === 'Cancelada',
         text: [animal?.name, animal?.species].filter(Boolean).join(' · '),
@@ -113,7 +116,7 @@ export function VetSchedule() {
       if (!result[record.date][slot] || result[record.date][slot].canceled || !entry.canceled) result[record.date][slot] = entry;
     }
     return result;
-  }, [appointmentsQuery.data]);
+  }, [appointmentsQuery.data, activeVetFilter]);
   const scheduleMutation = useClinicMutation(clinicService.schedule);
   const cancelMutation = useClinicMutation(clinicService.cancel);
   const busy = scheduleMutation.isPending || cancelMutation.isPending;
@@ -143,7 +146,13 @@ export function VetSchedule() {
     setScheduleTarget({});
     const date = toKey(currentDate) < toKey(new Date()) ? toKey(new Date()) : toKey(currentDate);
     const time = times.find((slot) => !isPastSlot(date, slot)) || times[0];
-    setScheduleForm({ animal: '', type: '', date, time, veterinarian: vets[0]?.id || '' });
+    setScheduleForm({
+      animal: '',
+      type: '',
+      date,
+      time,
+      veterinarian: activeVetFilter !== 'all' ? activeVetFilter : (vets[0]?.id || ''),
+    });
     openSchedule();
   };
   const confirmCancel = async () => {
@@ -185,6 +194,18 @@ export function VetSchedule() {
         <Text fw={600} px="xs">{periodLabel}</Text>
         <Button variant="default" onClick={goNext}>Próximo</Button>
         <div className={classes.grow} />
+        <Select
+          aria-label="Filtrar por profissional"
+          allowDeselect={false}
+          data={[
+            { value: 'all', label: 'Todos os profissionais' },
+            ...vets.map((vet) => ({ value: vet.id, label: vet.name })),
+          ]}
+          value={activeVetFilter}
+          onChange={(value) => setSelectedVetId(value || 'all')}
+          disabled={vetsQuery.isPending || vetsQuery.isError || !vets.length}
+          w={220}
+        />
         {['Dia', 'Semana', 'Mês'].map((value) => <Button key={value} variant={view === value ? 'filled' : 'default'} onClick={() => setView(value)}>{value}</Button>)}
       </Group>
       {feedback && <Text c="teal" mb="md" role="status">{feedback}</Text>}
@@ -193,7 +214,7 @@ export function VetSchedule() {
         <QueryState query={animalsQuery} empty={activeAnimals.length === 0} emptyMessage="Nenhum animal ativo. Cadastre ou reative os animais em Registros antes de agendar." />
         <QueryState query={appointmentsQuery} />
         {!unavailable && vets.length > 0 && <>
-          {view === 'Dia' && <DayView date={currentDate} vets={vets} dayAppointments={schedule[toKey(currentDate)] || {}} onSlotClick={handleSlotClick} disabled={busy || !activeAnimals.length} />}
+          {view === 'Dia' && <DayView date={currentDate} vets={visibleVets} dayAppointments={schedule[toKey(currentDate)] || {}} onSlotClick={handleSlotClick} disabled={busy || !activeAnimals.length} />}
           {view === 'Semana' && <WeekView date={currentDate} schedule={schedule} onSelectDay={goToDay} />}
           {view === 'Mês' && <MonthView date={currentDate} schedule={schedule} onSelectDay={goToDay} />}
         </>}

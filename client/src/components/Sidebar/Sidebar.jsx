@@ -19,7 +19,7 @@ const navigationData = [
     link: '/agenda',
     label: 'Agenda Clínica',
     icon: IconCalendar,
-    roles: ['veterinario', 'recepcao']
+    roles: ['administracao', 'veterinario', 'recepcao']
   },
   {
     link: '/animais',
