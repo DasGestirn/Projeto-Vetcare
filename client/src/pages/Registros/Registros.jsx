@@ -300,9 +300,16 @@ const activeTab = visibleTabs.find((t) => t.value === tab);
                     </Badge>
                   </Table.Td>
                   <Table.Td>
-                    <Button size="xs" variant="default" onClick={() => setEditing({ tab, record: payment })}>
-                      Editar
-                    </Button>
+                    <Group gap="xs" justify="flex-end" wrap="nowrap">
+                      <Button size="xs" variant="default" onClick={() => setEditing({ tab, record: payment })}>
+                        Editar
+                      </Button>
+                      {canDelete && (
+                        <Button size="xs" variant="light" color="red" onClick={() => setDeleting({ tab, record: payment })}>
+                          Excluir
+                        </Button>
+                      )}
+                    </Group>
                   </Table.Td>
                 </Table.Tr>
               ))}
@@ -362,6 +369,14 @@ const activeTab = visibleTabs.find((t) => t.value === tab);
         <Text size="sm" c="dimmed" mt="xs">
           Veterinários com consultas ou registros clínicos não podem ser excluídos, para preservar o histórico dos atendimentos.
         </Text>
+      </DeleteRecordModal>}
+      {deleting?.tab === 'pagamentos' && <DeleteRecordModal key={deleting.record.id} title="Excluir pagamento"
+        remove={() => clinicService.deletePayment(deleting.record.id)}
+        deletedMessage="Pagamento excluído."
+        blockedMessage="Não foi possível excluir o pagamento."
+        onClose={() => setDeleting(null)} onDone={setNotice}>
+        Deseja excluir o pagamento de <Text span fw={700}>{formatMoney(deleting.record.amountCents)}</Text> referente ao tutor{' '}
+        <Text span fw={700}>{deleting.record.tutorName}</Text> ({formatDate(deleting.record.date)})? Esta ação não pode ser desfeita.
       </DeleteRecordModal>}
     </>
   );

@@ -438,6 +438,12 @@ test('Integração real com PocketBase isolado (sem alterar server/pb_data)', as
     assert.equal(summary.weeks.reduce((sum, value) => sum + value, 0), 3030);
     const anotherMonth = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1);
     assert.equal(financialSummary(await clinicService.payments(), [], anotherMonth).revenue, 0);
+    const tempPayment = await clinicService.savePayment(null, { tutor: tutor.id, date: today, amount: '15.00', status: 'Pendente' });
+    as(vet);
+    await assert.rejects(() => clinicService.deletePayment(tempPayment.id), denied);
+    as(reception);
+    await clinicService.deletePayment(tempPayment.id);
+    await assert.rejects(() => reception.collection('payments').getOne(tempPayment.id), (error) => error.status === 404);
   });
 
   await t.test('Acesso anônimo não expõe dados nem permite escrita', async () => {

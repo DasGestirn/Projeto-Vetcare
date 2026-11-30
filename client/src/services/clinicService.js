@@ -29,8 +29,6 @@ export const clinicService = {
   }),
   setAnimalActive: (id, active) => pb.collection('animals').update(id, { active }),
   deleteAnimal: (id) => pb.collection('animals').delete(id),
-  // REQ 06 — Veterinários são contas de `users` com perfil `veterinario`. O CRMV só é enviado quando
-  // informado: o próprio veterinário edita os demais dados, mas não altera o CRMV.
   createVeterinarian: (data) => pb.collection('users').create({
     name: data.name.trim(), email: data.email.trim().toLowerCase(), role: 'veterinario',
     crmv: normalizeCrmv(data.crmv), specialty: (data.specialty || '').trim(), phone: onlyDigits(data.phone),
@@ -44,7 +42,7 @@ export const clinicService = {
   savePayment: (id, data) => save('payments', id, {
     tutor: data.tutor, date: data.date, amountCents: Math.round(Number(data.amount) * 100), status: data.status,
   }),
-  // REQ 07 — O tutor da consulta é preenchido pelo backend a partir do animal.
+  deletePayment: (id) => pb.collection('payments').delete(id),
   schedule: (data) => pb.collection('appointments').create({
     animal: data.animal, veterinarian: data.veterinarian, date: data.date, time: data.time,
     type: (data.type || '').trim(), status: 'Agendada',
