@@ -30,13 +30,21 @@ function matches(query, ...values) {
 }
 
 export function Registros() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'administracao';
+  const canEditVet = (vet) => isAdmin || vet.id === user?.id;
+  const canDelete = DELETE_ROLES.includes(user?.role);
+  const visibleTabs = TABS.filter((item) => item.value !== 'pagamentos' || canDelete);
+
   const [params] = useSearchParams();
-  const [tab, setTab] = useState(TABS.some((item) => item.value === params.get('tab')) ? params.get('tab') : 'tutores');
+  const [selectedTab, setTab] = useState(
+    visibleTabs.some((item) => item.value === params.get('tab')) ? params.get('tab') : 'tutores'
+  );
+  const tab = visibleTabs.some((item) => item.value === selectedTab) ? selectedTab : 'tutores';
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [notice, setNotice] = useState(null);
-  const { user } = useAuth();
   const tutorsQuery = useClinicQuery(['tutors'], clinicService.tutors);
   const animalsQuery = useClinicQuery(['animals'], clinicService.animals);
   const vetsQuery = useClinicQuery(['veterinarians'], clinicService.veterinarians);
@@ -49,10 +57,6 @@ export function Registros() {
   const veterinarians = vetsQuery.data || [];
   const paymentsList = (paymentsQuery.data || []).map((payment) => ({ ...payment, tutorName: payment.expand?.tutor?.name || '—' }));
   const activeQuery = { tutores: tutorsQuery, animais: animalsQuery, veterinarios: vetsQuery, pagamentos: paymentsQuery }[tab];
-  // REQ 06: administração mantém todos os veterinários; o veterinário altera apenas a própria conta.
-  const isAdmin = user?.role === 'administracao';
-  const canEditVet = (vet) => isAdmin || vet.id === user?.id;
-  const canDelete = DELETE_ROLES.includes(user?.role);
 
   const handleTabChange = (value) => {
     setTab(value);
@@ -119,7 +123,7 @@ export function Registros() {
     pagamentos: clinicService.savePayment,
   };
 
-  const activeTab = TABS.find((t) => t.value === tab);
+const activeTab = visibleTabs.find((t) => t.value === tab);
 
   return (
     <>
@@ -131,7 +135,7 @@ export function Registros() {
 
       <Tabs value={tab} onChange={handleTabChange} mb="md">
         <Tabs.List>
-          {TABS.map((t) => (
+          {visibleTabs.map((t) => (
             <Tabs.Tab key={t.value} value={t.value}>{t.label}</Tabs.Tab>
           ))}
         </Tabs.List>
@@ -296,9 +300,16 @@ export function Registros() {
                     </Badge>
                   </Table.Td>
                   <Table.Td>
-                    <Button size="xs" variant="default" onClick={() => setEditing({ tab, record: payment })}>
-                      Editar
-                    </Button>
+                    <Group gap="xs" justify="flex-end" wrap="nowrap">
+                      <Button size="xs" variant="default" onClick={() => setEditing({ tab, record: payment })}>
+                        Editar
+                      </Button>
+                      {canDelete && (
+                        <Button size="xs" variant="light" color="red" onClick={() => setDeleting({ tab, record: payment })}>
+                          Excluir
+                        </Button>
+                      )}
+                    </Group>
                   </Table.Td>
                 </Table.Tr>
               ))}
@@ -358,6 +369,14 @@ export function Registros() {
         <Text size="sm" c="dimmed" mt="xs">
           Veterinários com consultas ou registros clínicos não podem ser excluídos, para preservar o histórico dos atendimentos.
         </Text>
+      </DeleteRecordModal>}
+      {deleting?.tab === 'pagamentos' && <DeleteRecordModal key={deleting.record.id} title="Excluir pagamento"
+        remove={() => clinicService.deletePayment(deleting.record.id)}
+        deletedMessage="Pagamento excluído."
+        blockedMessage="Não foi possível excluir o pagamento."
+        onClose={() => setDeleting(null)} onDone={setNotice}>
+        Deseja excluir o pagamento de <Text span fw={700}>{formatMoney(deleting.record.amountCents)}</Text> referente ao tutor{' '}
+        <Text span fw={700}>{deleting.record.tutorName}</Text> ({formatDate(deleting.record.date)})? Esta ação não pode ser desfeita.
       </DeleteRecordModal>}
     </>
   );

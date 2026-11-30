@@ -13,6 +13,42 @@ import { animalAge, dateKey, formatDate } from '../../utils/format.js';
 
 const thStyle = { fontSize: 13, fontWeight: 700, color: 'var(--vc-muted)' };
 
+function printPrescription(animal, record) {
+  const popup = window.open('', '_blank', 'width=720,height=600');
+  if (!popup) return;
+  const doc = popup.document;
+  doc.title = `Prescrição - ${animal.name}`;
+
+  const style = doc.createElement('style');
+  style.textContent = `
+    body { font-family: system-ui, sans-serif; padding: 32px; color: #1a1b1e; line-height: 1.5; }
+    h1 { color: #11766d; margin: 0 0 4px; font-size: 22px; }
+    .meta { color: #5c5f66; font-size: 13px; margin-bottom: 20px; border-bottom: 1px solid #dee2e6; padding-bottom: 12px; }
+    .title { font-weight: 700; font-size: 16px; margin-bottom: 8px; }
+    .body { white-space: pre-wrap; background: #f8f9fa; padding: 16px; border-radius: 6px; border: 1px solid #e9ecef; }
+  `;
+  doc.head.appendChild(style);
+
+  const h1 = doc.createElement('h1');
+  h1.textContent = 'VetCare — Prescrição Veterinária';
+
+  const meta = doc.createElement('div');
+  meta.className = 'meta';
+  meta.textContent = `Paciente: ${animal.name} (${animal.species}${animal.breed ? ` · ${animal.breed}` : ''}) | Tutor: ${animal.expand?.tutor?.name || '—'} | Data: ${formatDate(record.date)} | Status: ${record.active ? 'Ativa' : 'Inativa'}`;
+
+  const title = doc.createElement('div');
+  title.className = 'title';
+  title.textContent = record.title;
+
+  const body = doc.createElement('div');
+  body.className = 'body';
+  body.textContent = record.instructions;
+
+  doc.body.append(h1, meta, title, body);
+  popup.focus();
+  popup.print();
+}
+
 function AnimalDetail({ animal, onBack }) {
   const { user } = useAuth();
   const canWrite = user?.role === 'veterinario';
@@ -28,7 +64,11 @@ function AnimalDetail({ animal, onBack }) {
   const prescriptions = prescriptionsQuery.data || [];
   const activePrescriptions = prescriptions.filter((record) => record.active);
   const openEditor = (collection, record = null) => { setFeedback(''); setEditor({ collection, record }); };
-  const editorRecords = editor?.collection === 'vaccinations' ? vaccines : prescriptions;
+  const editorRecords = editor?.collection === 'vaccinations'
+    ? vaccines
+    : editor?.collection === 'prescriptions'
+      ? prescriptions
+      : history;
   const names = { medical_records: 'atendimento', vaccinations: 'vacina', prescriptions: 'prescrição' };
   const fields = editor ? [
     ...(editor.record && editorRecords.length > 1 ? [{ name: 'recordId', label: 'Registro', type: 'select', required: true,
@@ -71,7 +111,17 @@ function AnimalDetail({ animal, onBack }) {
                 {canReadHistory ? <Stack>
                   <QueryState query={historyQuery} empty={history.length === 0} emptyMessage="Nenhum atendimento registrado." />
                   {!historyQuery.isError && history.map((record) => <Paper key={record.id} withBorder p="lg">
-                    <Group justify="space-between"><Text fw={700}>{record.title}</Text><Text size="xs" c="dimmed">{formatDate(record.date)}</Text></Group>
+                    <Group justify="space-between" align="flex-start">
+                      <div>
+                        <Text fw={700}>{record.title}</Text>
+                        <Text size="xs" c="dimmed">{formatDate(record.date)}</Text>
+                      </div>
+                      {canWrite && (
+                        <Button size="xs" variant="default" onClick={() => openEditor('medical_records', record)}>
+                          Editar
+                        </Button>
+                      )}
+                    </Group>
                     <Text size="sm" mt="xs" style={{ whiteSpace: 'pre-wrap' }}>{record.notes}</Text>
                   </Paper>)}
                 </Stack> : <Text c="dimmed">Seu perfil não permite consultar o histórico clínico.</Text>}
@@ -84,14 +134,25 @@ function AnimalDetail({ animal, onBack }) {
                 </Paper>
               </Tabs.Panel>
               <Tabs.Panel value="prescricoes" pt="md">
-                <Paper withBorder p="lg">
-                  <Text fw={700} mb="xs">Prescrições</Text>
+                <Stack>
                   <QueryState query={prescriptionsQuery} empty={prescriptions.length === 0} emptyMessage="Nenhuma prescrição registrada." />
-                  {!prescriptionsQuery.isError && prescriptions.map((record) => <div key={record.id}>
-                    <Text fw={600} size="sm">{record.title} · {formatDate(record.date)} · {record.active ? 'Ativa' : 'Inativa'}</Text>
-                    <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{record.instructions}</Text>
-                  </div>)}
-                </Paper>
+                  {!prescriptionsQuery.isError && prescriptions.map((record) => (
+                    <Paper key={record.id} withBorder p="lg">
+                      <Group justify="space-between" align="flex-start" mb="xs">
+                        <div>
+                          <Text fw={700}>{record.title}</Text>
+                          <Text size="xs" c="dimmed">
+                            {formatDate(record.date)} · {record.active ? 'Ativa' : 'Inativa'}
+                          </Text>
+                        </div>
+                        <Button size="xs" variant="default" onClick={() => printPrescription(animal, record)}>
+                          Imprimir
+                        </Button>
+                      </Group>
+                      <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{record.instructions}</Text>
+                    </Paper>
+                  ))}
+                </Stack>
               </Tabs.Panel>
             </Tabs>
           </Stack>

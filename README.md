@@ -16,18 +16,15 @@ Siga os passos abaixo para configurar e executar o ambiente de desenvolvimento l
 
 1. **Clonar o repositório e acessar a pasta:**
 
-```
-git clone <url_do_repositorio>
+```sh
+git clone https://github.com/DasGestirn/Projeto-Vetcare.git
 cd Projeto-Vetcare
 ```
 
 2. **Instalar as dependências do Frontend:**
 
-```
+```sh
 cd client
-```
-
-```
 npm install
 ```
 
@@ -37,83 +34,84 @@ Ainda na pasta `client`, crie uma cópia do arquivo `.env.example` renomeando-o 
 
 * Linux / macOS:
 
-```
+```sh
 cp .env.example .env
 ```
 
 * Windows:
 
-```
+```sh
 copy .env.example .env
 ```
 
 4. **Configurar o PocketBase (Backend local):**
 
-* Baixe a versão correspondente ao seu SO no site do [PocketBase](https://pocketbase.io/docs/)
-* Extraia o executável (pocketbase ou pocketbase.exe) na pasta 'server' do projeto.
+* Baixe a versão correspondente ao seu SO no site do [PocketBase](https://pocketbase.io/docs/).
+* Extraia o executável (`pocketbase` ou `pocketbase.exe`) na pasta `server` do projeto.
 
 5. **Iniciar o banco de dados e API em um terminal na raiz do projeto:**
 
 * Linux / macOS:
 
-```
+```sh
 cd server
-```
-
-```
 ./pocketbase serve
 ```
 
 * Windows:
 
-```
+```sh
 cd server
-```
-
-```
 .\pocketbase.exe serve
 ```
 
-* O painel administrativo estará disponível em http://127.0.0.1:8090/_/.
+* O painel administrativo estará disponível em `http://127.0.0.1:8090/_/`.
 
 6. **Iniciar a aplicação React em outro terminal:**
 
-Na raiz do projeto, entre em `client` e execute os comandos abaixo. Abra a URL informada pelo Vite.
+Na raiz do projeto, entre em `client` e execute o comando abaixo. Abra a URL informada pelo Vite.
 
-```
+```sh
 cd client
 npm run dev
 ```
+
+---
 
 ## Integração com PocketBase
 
 O frontend usa `VITE_POCKETBASE_URL` (padrão local: `http://127.0.0.1:8090`). O PocketBase aplica automaticamente as migrações pendentes ao executar `serve`. Reinicie um servidor já aberto depois de atualizar o projeto.
 
-A migração `1794820000_integrate_clinic.js` adiciona as coleções `tutors`, `animals`, `appointments`, `medical_records`, `vaccinations`, `prescriptions` e `payments`, seus relacionamentos, validações e regras de acesso. Os veterinários são contas da coleção `users` com perfil `veterinario`; os campos `phone` e `specialty` pertencem a essas contas. Nenhum dado fictício das telas é importado para o banco.
+* **`1794820000_integrate_clinic.js`:** adiciona as coleções `tutors`, `animals`, `appointments`, `medical_records`, `vaccinations`, `prescriptions` e `payments`, seus relacionamentos, validações e regras de acesso conforme `docs/RBAC.md`. Os veterinários são contas da coleção `users` com perfil `veterinario`; os campos `phone` e `specialty` pertencem a essas contas. Preenche somente perfis vazios das três contas do seed histórico (`1790280115_seed_users.js`).
+* **`1794830000_req04_tutor_fields.js` (REQ 04):** completa `tutors` com `cpf` (obrigatório e único), `email` e `address`, e torna `phone` obrigatório (ambos gravados apenas com dígitos).
+* **`1794840000_req05_animal_sex.js` (REQ 05):** adiciona `sex` (`Macho` ou `Fêmea`, obrigatório) à coleção `animals`.
+* **`1794850000_req06_veterinarian_fields.js` (REQ 06):** acrescenta `crmv` (único, no formato `CRMV-UF número`) às contas de veterinários, grava telefones somente com dígitos e restringe a edição do veterinário à própria conta sem alteração do CRMV.
+* **`1794860000_req07_appointment_tutor.js` (REQ 07):** grava o `tutor` em cada consulta a partir do animal, impede duas consultas ativas para o mesmo animal no mesmo horário e protege `tutor` contra alteração durante o cancelamento.
 
-A migração também preenche **somente perfis vazios das três contas do seed histórico**, pois aquele seed foi executado antes da criação do campo `role`. Nomes, senhas, IDs e perfis já preenchidos são preservados. Usuários antigos sem perfil devem receber um dos três perfis válidos pelo administrador. A migração é aditiva e não inclui reversão destrutiva das coleções.
+### Regras de Negócio no Servidor (`server/pb_hooks`)
 
-A migração `1794830000_req04_tutor_fields.js` (REQ 04) completa a coleção `tutors` com `cpf` (obrigatório e único), `email` e `address`, e torna `phone` obrigatório. CPF e telefone são gravados somente com dígitos. A migração é aditiva: tutores já existentes são preservados e só têm o telefone convertido para dígitos. O CPF deles passa a ser exigido na próxima edição.
+Inicie o executável dentro de `server` para carregar tanto os hooks quanto as migrações:
 
-A migração `1794840000_req05_animal_sex.js` (REQ 05) adiciona à coleção `animals` o sexo (Macho ou Fêmea), que passa a ser obrigatório. Animais já cadastrados são preservados e só precisam informar o sexo na próxima edição.
+* **Datas clínicas (`validateClinic.js`):** valida o formato de calendário, exige que `nextDate` (próxima dose de vacina) seja posterior ou igual à data de aplicação e bloqueia datas futuras em atendimentos (`medical_records`), vacinas (`vaccinations`) e prescrições (`prescriptions`) usando o horário da clínica (UTC−3).
+* **Tutores (`tutors.pb.js`):** normaliza dados e valida dígitos verificadores do CPF, unicidade e telefone com DDD.
+* **Animais (`animals.pb.js`):** normaliza nome, espécie e raça e recusa data de nascimento futura.
+* **Veterinários (`veterinarians.pb.js`):** normaliza o CRMV (ex.: `ba 01234` vira `CRMV-BA 1234`) e valida UF, unicidade e telefone.
+* **Consultas (`appointments.pb.js`):** preenche `tutor` automaticamente pelo animal e recusa data/horário passados (UTC−3), animal inativo e conflito de horário do veterinário ou do animal.
 
-A migração `1794850000_req06_veterinarian_fields.js` (REQ 06) acrescenta às contas da coleção `users` o CRMV (único, no formato `CRMV-UF número`) e passa a gravar telefones somente com dígitos. Ela também restringe a regra de edição: o veterinário altera apenas a própria conta e não muda o CRMV.
-
-A migração `1794860000_req07_appointment_tutor.js` (REQ 07) grava o tutor em cada consulta; as consultas existentes recebem o tutor atual do animal. Ela também impede que o mesmo animal tenha duas consultas ativas no mesmo horário e inclui o tutor entre os campos que o cancelamento não pode alterar.
-
-Os hooks em `server/pb_hooks` validam datas de calendário e a previsão da próxima dose. Para tutores, eles normalizam os dados e verificam os dígitos do CPF, o formato do telefone (DDD + número) e a duplicidade do CPF. Para animais, eles normalizam nome, espécie e raça e recusam data de nascimento futura. Para veterinários, eles normalizam o CRMV (por exemplo, `ba 01234` vira `CRMV-BA 1234`) e verificam a UF, a duplicidade e o telefone. Para consultas, eles preenchem o tutor a partir do animal e recusam data ou horário já passados (no horário da clínica, UTC−3), animal inativo e horário já ocupado pelo veterinário ou pelo animal. Inicie o executável dentro de `server` para carregar tanto os hooks quanto as migrações.
+---
 
 ### Fluxos disponíveis
 
-- **Usuários:** administrador consulta, cria, edita e exclui; a própria conta não pode ser excluída. Alterações de perfil são verificadas no backend. A edição sem senha mantém a senha anterior.
-- **Tutores (REQ 04):** em Registros → Tutores é possível cadastrar, consultar (busca por nome, CPF, telefone, e-mail ou animal), editar e excluir. O formulário aplica máscara de CPF e telefone e valida os dados antes de enviar. Pelo `docs/RBAC.md`, os três perfis cadastram e editam, mas só administração e recepção excluem. Um tutor com animais ou pagamentos vinculados não pode ser excluído: o sistema avisa e mantém o registro.
-- **Animais (REQ 05):** em Registros → Animais é possível cadastrar, consultar (busca por nome, espécie, raça, sexo ou tutor), editar e excluir. O cadastro exige tutor, nome, espécie e sexo. Raça e data de nascimento são opcionais, e a data não pode ser futura. Pelo `docs/RBAC.md`, os três perfis cadastram e editam, mas só administração e recepção excluem. Um animal com consultas ou registros clínicos não pode ser excluído; a janela de exclusão oferece **Inativar**, que tira o animal do agendamento e preserva o histórico (ADR-005).
-- **Veterinários (REQ 06):** em Registros → Veterinários a administração cadastra o veterinário já com a conta de acesso (nome, e-mail, senha inicial, CRMV, especialidade e telefone), consulta (busca por nome, e-mail, CRMV ou especialidade), edita e exclui. O CRMV é obrigatório no formulário. A recepção apenas consulta. Pelo backend, o veterinário pode alterar o próprio nome, especialidade e telefone, mas não o CRMV nem os dados de outros veterinários. Um veterinário com consultas ou registros clínicos não pode ser excluído. E-mail, senha e perfil continuam sendo alterados na tela de Usuários.
-- **Registros:** tutores, animais e pagamentos são persistidos. Cadastre primeiro o tutor e depois o animal.
-- **Agenda (REQ 07):** a consulta relaciona animal, tutor, veterinário, data e horário. O tutor é gravado pelo backend a partir do animal, e o histórico mantém o tutor da época mesmo que o animal mude de tutor. Só animais ativos aparecem para agendamento, e horários passados ficam bloqueados na tela e no backend. Índices únicos impedem duas consultas ativas no mesmo horário para o mesmo veterinário ou para o mesmo animal. Agendamento e cancelamento persistem, inclusive após recarga. As faixas de 09h a 17h foram mantidas da interface existente.
-- **Prontuários:** a ficha corresponde ao animal cadastrado. Atendimentos, vacinas e prescrições são consultados e gravados no PocketBase. A escrita clínica é exclusiva do perfil veterinário; as demais permissões seguem `docs/RBAC.md`.
-- **Financeiro:** a receita e os valores pendentes usam pagamentos do mês selecionado; consultas realizadas correspondem aos atendimentos registrados nesse mês. Os valores são armazenados em centavos. As semanas do gráfico representam os dias 1–7, 8–14 e assim por diante. O relatório baixa um CSV com os dados reais do período.
-- **Autenticação:** a sessão é revalidada no servidor ao abrir rotas protegidas. Logout e troca de usuário/perfil limpam os dados de consulta em memória. A recuperação de senha usa o e-mail preenchido na tela; a entrega exige configuração de e-mail/SMTP no PocketBase.
+* **Autenticação e Recuperação de Senha (REQ 02 e REQ 03):** a sessão é revalidada no servidor ao abrir rotas protegidas. Logout e troca de usuário/perfil limpam os dados em memória. A recuperação de senha (`authService.requestPasswordReset`) solicita o envio de redefinição usando o e-mail preenchido na tela de login; para entrega real de e-mails em produção, configure o servidor SMTP no painel administrativo do PocketBase (`Settings → Mail settings`).
+* **Usuários (REQ 01):** administrador consulta, cria, edita e exclui; a própria conta não pode ser excluída. Alterações de perfil são verificadas no backend e a edição sem senha mantém a senha anterior.
+* **Tutores (REQ 04):** em **Registros → Tutores**, os três perfis cadastram, consultam (busca por nome, CPF, telefone, e-mail ou animal) e editam; apenas administração e recepção excluem. Tutores com animais ou pagamentos vinculados têm a exclusão bloqueada.
+* **Animais (REQ 05):** em **Registros → Animais**, os três perfis cadastram, consultam (busca por nome, espécie, raça, sexo ou tutor) e editam; apenas administração e recepção excluem. Animais com histórico clínico podem ser **inativados** para sair do agendamento sem perder o prontuário (ADR-005).
+* **Veterinários (REQ 06):** em **Registros → Veterinários**, a administração cadastra (já com conta de acesso), edita e exclui; a recepção apenas consulta; o veterinário edita somente os próprios dados (sem alterar o CRMV). Veterinários com histórico clínico não podem ser excluídos.
+* **Agenda Clínica (REQ 07, REQ 08 e REQ 09):** acessível aos três perfis conforme `docs/RBAC.md`, com visualizações por **Dia**, **Semana** e **Mês** e **filtro por profissional**. Apenas animais ativos aparecem para agendamento, horários passados ficam bloqueados e consultas canceladas liberam o horário mantendo o histórico intacto.
+* **Prontuários, Atendimentos, Vacinas e Prescrições (REQ 10, REQ 11, REQ 12 e REQ 13):** acessível no menu lateral aos três perfis conforme `docs/RBAC.md`. A criação e edição de atendimentos, vacinas e prescrições são exclusivas do perfil `veterinario`; administração consulta todo o prontuário em modo somente leitura e recepção consulta vacinas e prescrições (sem acesso ao histórico clínico). Prescrições contam com botão **Imprimir** para disponibilização ao tutor.
+* **Pagamentos e Indicadores Financeiros (REQ 14 e REQ 15):** em **Registros → Pagamentos** (visível apenas para administração e recepção), é possível cadastrar, editar e excluir pagamentos vinculados ao tutor. Em **Financeiro** (exclusivo da administração), os indicadores exibem receita, pendências, atendimentos do mês selecionado, gráfico semanal e exportação CSV.
+
+---
 
 ### Verificações
 
@@ -127,4 +125,4 @@ npm test
 
 Os testes iniciam um PocketBase real em porta dinâmica com banco temporário, aplicam as migrações e verificam CRUD, relações, permissões, validações, conflito de agenda, sessão, indicadores e persistência após reinício. Eles não alteram `server/pb_data`. O executável deve existir em `server`, ou seu caminho pode ser informado pela variável `POCKETBASE_BIN`.
 
-Para conferir na interface, acesse com cada perfil, cadastre um tutor e um animal, agende e cancele uma consulta, registre atendimento/vacina/prescrição como veterinário e registre um pagamento como recepção ou administrador. Recarregue as páginas e confira os mesmos registros e os indicadores do mês. As credenciais locais iniciais estão no seed de desenvolvimento em `server/pb_migrations/1790280115_seed_users.js`.
+Para conferir na interface, acesse com cada perfil (`adm.lucio@vetcare.com`, `rec.priscila@vetcare.com` e `vet.emily@vetcare.com`), teste os cadastros, agendamentos, registros clínicos, impressão de prescrição, pagamentos e indicadores financeiros. As credenciais locais iniciais estão em `server/pb_migrations/1790280115_seed_users.js`.

@@ -17,6 +17,11 @@ export const authService = {
     validateRole(result.record);
     return result;
   },
+  async requestPasswordReset(email) {
+    const normalized = email?.trim();
+    if (!normalized) throw new Error('Informe o e-mail para recuperação de senha.');
+    return await pb.collection('users').requestPasswordReset(normalized, { requestKey: null });
+  },
   async refresh() {
     if (!pb.authStore.isValid) {
       pb.authStore.clear();

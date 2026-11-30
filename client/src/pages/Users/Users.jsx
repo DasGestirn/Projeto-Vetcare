@@ -22,7 +22,6 @@ import { useUsers } from '../../hooks/useUsers';
 import { useAuth } from '../../context/AuthContext';
 import { ROLE_OPTIONS, ROLE_LABELS, getRoleHomePath } from '../../utils/roles.js';
 import { getErrorMessage } from '../../utils/pocketbaseErrors.js';
-import { pb } from '../../pocketbase.js';
 
 const INITIAL_FORM = {
   name: '',
@@ -33,7 +32,7 @@ const INITIAL_FORM = {
 };
 
 export function Users() {
-  const { user: currentUser } = useAuth();
+  const { user: currentUser, logout } = useAuth();
   const { users, searchTerm, setSearchTerm, loading, error, refetch, addUser, editUser, removeUser } = useUsers();
   const navigate = useNavigate();
   const operation = useRef(false);
@@ -78,7 +77,7 @@ export function Users() {
         const saved = await editUser(editingUser.id, formData);
         if (saved.id === currentUser?.id) {
           if (formData.password) {
-            pb.authStore.clear();
+            logout();
             navigate('/login', { replace: true });
           } else if (saved.role !== currentUser.role) {
             navigate(getRoleHomePath(saved.role), { replace: true });

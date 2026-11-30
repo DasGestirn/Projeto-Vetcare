@@ -14,7 +14,6 @@ import { authService } from '../../services/authService.js';
 import { getRoleHomePath } from '../../utils/roles.js';
 import { getErrorMessage } from '../../utils/pocketbaseErrors.js';
 import classes from './Login.module.css';
-import { pb } from '../../pocketbase.js';
 import { useRef } from 'react';
 
 export function Login() {
@@ -39,7 +38,7 @@ export function Login() {
     },
   });
   const resetMutation = useMutation({
-    mutationFn: (email) => pb.collection('users').requestPasswordReset(email.trim()),
+    mutationFn: authService.requestPasswordReset,
   });
   const requestReset = (event) => {
     event.preventDefault();

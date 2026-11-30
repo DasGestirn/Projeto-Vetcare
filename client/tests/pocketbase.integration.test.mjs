@@ -85,6 +85,12 @@ test('Integração real com PocketBase isolado (sem alterar server/pb_data)', as
     assert.equal(vet.authStore.record.role, 'veterinario');
   });
 
+  await t.test('REQ 03 — Solicitação de recuperação de senha valida e-mail e passa pelo serviço', async () => {
+    await assert.rejects(() => authService.requestPasswordReset('   '), /Informe o e-mail/);
+    await assert.rejects(() => authService.requestPasswordReset('invalido'), (error) => error.status === 400);
+    await assert.doesNotReject(() => authService.requestPasswordReset('nao-cadastrado@vetcare.test'));
+  });
+
   await t.test('CRUD de usuários pelo serviço, senha opcional e persistência em nova sessão', async () => {
     as(admin);
     const data = { name: 'Usuário de teste', email: 'integration@example.test', role: 'recepcao', password: 'integration123', passwordConfirm: 'integration123' };
@@ -97,7 +103,9 @@ test('Integração real com PocketBase isolado (sem alterar server/pb_data)', as
     await assert.rejects(() => userService.createUser(data), (error) => error.status === 400);
     await assert.rejects(() => userService.updateUser(created.id, { ...data, passwordConfirm: 'diferente' }), /senhas não coincidem/);
     await userService.updateUser(created.id, { ...data, password: 'updated12345', passwordConfirm: 'updated12345' });
+    independent.authStore.clear();
     await assert.rejects(() => independent.collection('users').authWithPassword(data.email, data.password));
+    independent.authStore.clear();
     await independent.collection('users').authWithPassword(data.email, 'updated12345');
     await userService.deleteUser(created.id);
     await assert.rejects(() => admin.collection('users').getOne(created.id), (error) => error.status === 404);
@@ -396,6 +404,10 @@ test('Integração real com PocketBase isolado (sem alterar server/pb_data)', as
     visit = await clinicService.saveClinical('medical_records', null, { ...author, title: 'Consulta', notes: 'Registro de integração.' });
     vaccine = await clinicService.saveClinical('vaccinations', null, { ...author, name: 'Vacina teste', nextDate: '' });
     prescription = await clinicService.saveClinical('prescriptions', null, { ...author, title: 'Prescrição teste', instructions: 'Instruções de integração.', active: true });
+    visit = await clinicService.saveClinical('medical_records', visit.id, { ...author, title: 'Consulta atualizada', notes: 'Observações atualizadas.' });
+    assert.equal((await clinicService.clinical('medical_records', animal.id))[0].title, 'Consulta atualizada');
+    await assert.rejects(() => reception.collection('medical_records').update(visit.id, { title: 'Indevido' }), denied);
+    await assert.rejects(() => admin.collection('medical_records').update(visit.id, { title: 'Indevido' }), denied);
     await clinicService.saveClinical('vaccinations', vaccine.id, { ...author, name: 'Vacina atualizada', nextDate: today });
     await clinicService.saveClinical('prescriptions', prescription.id, { ...author, title: 'Prescrição teste', instructions: 'Instruções atualizadas.', active: false });
     assert.equal((await clinicService.clinical('vaccinations', animal.id))[0].name, 'Vacina atualizada');
@@ -404,8 +416,14 @@ test('Integração real com PocketBase isolado (sem alterar server/pb_data)', as
     assert.equal((await reception.collection('vaccinations').getOne(vaccine.id)).id, vaccine.id);
     assert.equal((await reception.collection('prescriptions').getOne(prescription.id)).id, prescription.id);
     await assert.rejects(() => reception.collection('vaccinations').create({ ...author, name: 'Indevida' }), denied);
+    await assert.rejects(() => reception.collection('prescriptions').create({ ...author, title: 'Indevida', instructions: 'Indevida' }), denied);
     await assert.rejects(() => admin.collection('medical_records').create({ ...author, title: 'Indevido', notes: 'Indevido' }), denied);
+    await assert.rejects(() => admin.collection('vaccinations').create({ ...author, name: 'Indevida' }), denied);
+    await assert.rejects(() => admin.collection('prescriptions').create({ ...author, title: 'Indevida', instructions: 'Indevida' }), denied);
     await assert.rejects(() => vet.collection('vaccinations').create({ ...author, name: 'Inválida', nextDate: '2000-01-01' }), (error) => error.status === 400);
+    await assert.rejects(() => vet.collection('vaccinations').create({ ...author, date: tomorrow, name: 'Futura' }), (error) => error.status === 400);
+    await assert.rejects(() => vet.collection('prescriptions').create({ ...author, date: tomorrow, title: 'Futura', instructions: 'Futura' }), (error) => error.status === 400);
+    await assert.rejects(() => vet.collection('medical_records').create({ ...author, date: tomorrow, title: 'Futuro', notes: 'Futuro' }), (error) => error.status === 400);
   });
 
   await t.test('Pagamentos e indicadores usam valores persistidos em centavos e período selecionado', async () => {
@@ -424,6 +442,12 @@ test('Integração real com PocketBase isolado (sem alterar server/pb_data)', as
     assert.equal(summary.weeks.reduce((sum, value) => sum + value, 0), 3030);
     const anotherMonth = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1);
     assert.equal(financialSummary(await clinicService.payments(), [], anotherMonth).revenue, 0);
+    const tempPayment = await clinicService.savePayment(null, { tutor: tutor.id, date: today, amount: '15.00', status: 'Pendente' });
+    as(vet);
+    await assert.rejects(() => clinicService.deletePayment(tempPayment.id), denied);
+    as(reception);
+    await clinicService.deletePayment(tempPayment.id);
+    await assert.rejects(() => reception.collection('payments').getOne(tempPayment.id), (error) => error.status === 404);
   });
 
   await t.test('Acesso anônimo não expõe dados nem permite escrita', async () => {
@@ -475,7 +499,7 @@ test('Integração real com PocketBase isolado (sem alterar server/pb_data)', as
     assert.equal((await independent.collection('tutors').getOne(tutor.id)).cpf, '39053344705');
     assert.equal((await independent.collection('animals').getOne(animal.id)).name, 'Animal atualizado');
     assert.equal((await independent.collection('payments').getOne(payment.id)).amountCents, 3030);
-    assert.equal((await independent.collection('medical_records').getOne(visit.id)).title, 'Consulta');
+    assert.equal((await independent.collection('medical_records').getOne(visit.id)).title, 'Consulta atualizada');
     assert.equal((await independent.collection('vaccinations').getOne(vaccine.id)).name, 'Vacina atualizada');
     assert.equal((await independent.collection('prescriptions').getOne(prescription.id)).active, false);
     assert.equal((await independent.collection('appointments').getFullList()).length, appointments);
