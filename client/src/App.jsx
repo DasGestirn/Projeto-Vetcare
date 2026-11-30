@@ -49,7 +49,7 @@ const router = createBrowserRouter([
       {
         path: "/registros",
         element: <Registros />,
-        loader: requireRole(['administracao', 'recepcao']),
+        loader: requireRole(['administracao', 'recepcao', 'veterinario']),
       },
       {
         path: "/financeiro",

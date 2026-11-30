@@ -12,8 +12,8 @@ import { Group, Text, Stack } from '@mantine/core';
 import { useAuth } from '../../context/AuthContext';
 import classes from './Sidebar.module.css';
 
-// Mapeamento de rotas e permissões por perfil (RBAC), conforme regra do protótipo:
-// recepcao -> Agenda + Registros | veterinario -> Agenda + Prontuários (Animais) | administracao -> Registros + Financeiro + Usuários
+// Mapeamento de rotas e permissões por perfil (RBAC):
+// recepcao -> Agenda + Registros | veterinario -> Agenda + Prontuários + Registros | administracao -> Registros + Financeiro + Usuários
 const navigationData = [
   {
     link: '/agenda',
@@ -31,7 +31,7 @@ const navigationData = [
     link: '/registros',
     label: 'Registros',
     icon: IconClipboardList,
-    roles: ['administracao', 'recepcao']
+    roles: ['administracao', 'recepcao', 'veterinario']
   },
   {
     link: '/financeiro',
