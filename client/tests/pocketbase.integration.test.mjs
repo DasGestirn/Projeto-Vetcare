@@ -406,8 +406,14 @@ test('Integração real com PocketBase isolado (sem alterar server/pb_data)', as
     assert.equal((await reception.collection('vaccinations').getOne(vaccine.id)).id, vaccine.id);
     assert.equal((await reception.collection('prescriptions').getOne(prescription.id)).id, prescription.id);
     await assert.rejects(() => reception.collection('vaccinations').create({ ...author, name: 'Indevida' }), denied);
+    await assert.rejects(() => reception.collection('prescriptions').create({ ...author, title: 'Indevida', instructions: 'Indevida' }), denied);
     await assert.rejects(() => admin.collection('medical_records').create({ ...author, title: 'Indevido', notes: 'Indevido' }), denied);
+    await assert.rejects(() => admin.collection('vaccinations').create({ ...author, name: 'Indevida' }), denied);
+    await assert.rejects(() => admin.collection('prescriptions').create({ ...author, title: 'Indevida', instructions: 'Indevida' }), denied);
     await assert.rejects(() => vet.collection('vaccinations').create({ ...author, name: 'Inválida', nextDate: '2000-01-01' }), (error) => error.status === 400);
+    await assert.rejects(() => vet.collection('vaccinations').create({ ...author, date: tomorrow, name: 'Futura' }), (error) => error.status === 400);
+    await assert.rejects(() => vet.collection('prescriptions').create({ ...author, date: tomorrow, title: 'Futura', instructions: 'Futura' }), (error) => error.status === 400);
+    await assert.rejects(() => vet.collection('medical_records').create({ ...author, date: tomorrow, title: 'Futuro', notes: 'Futuro' }), (error) => error.status === 400);
   });
 
   await t.test('Pagamentos e indicadores usam valores persistidos em centavos e período selecionado', async () => {

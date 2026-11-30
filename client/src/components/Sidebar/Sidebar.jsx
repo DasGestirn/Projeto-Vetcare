@@ -25,7 +25,7 @@ const navigationData = [
     link: '/animais',
     label: 'Prontuários',
     icon: IconPaw,
-    roles: ['veterinario']
+    roles: ['administracao', 'recepcao', 'veterinario']
   },
   {
     link: '/registros',
