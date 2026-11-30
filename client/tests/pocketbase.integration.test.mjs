@@ -85,6 +85,12 @@ test('Integração real com PocketBase isolado (sem alterar server/pb_data)', as
     assert.equal(vet.authStore.record.role, 'veterinario');
   });
 
+  await t.test('REQ 03 — Solicitação de recuperação de senha valida e-mail e passa pelo serviço', async () => {
+    await assert.rejects(() => authService.requestPasswordReset('   '), /Informe o e-mail/);
+    await assert.rejects(() => authService.requestPasswordReset('invalido'), (error) => error.status === 400);
+    await assert.doesNotReject(() => authService.requestPasswordReset('nao-cadastrado@vetcare.test'));
+  });
+
   await t.test('CRUD de usuários pelo serviço, senha opcional e persistência em nova sessão', async () => {
     as(admin);
     const data = { name: 'Usuário de teste', email: 'integration@example.test', role: 'recepcao', password: 'integration123', passwordConfirm: 'integration123' };
