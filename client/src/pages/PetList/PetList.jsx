@@ -64,7 +64,11 @@ function AnimalDetail({ animal, onBack }) {
   const prescriptions = prescriptionsQuery.data || [];
   const activePrescriptions = prescriptions.filter((record) => record.active);
   const openEditor = (collection, record = null) => { setFeedback(''); setEditor({ collection, record }); };
-  const editorRecords = editor?.collection === 'vaccinations' ? vaccines : prescriptions;
+  const editorRecords = editor?.collection === 'vaccinations'
+    ? vaccines
+    : editor?.collection === 'prescriptions'
+      ? prescriptions
+      : history;
   const names = { medical_records: 'atendimento', vaccinations: 'vacina', prescriptions: 'prescrição' };
   const fields = editor ? [
     ...(editor.record && editorRecords.length > 1 ? [{ name: 'recordId', label: 'Registro', type: 'select', required: true,
@@ -107,7 +111,17 @@ function AnimalDetail({ animal, onBack }) {
                 {canReadHistory ? <Stack>
                   <QueryState query={historyQuery} empty={history.length === 0} emptyMessage="Nenhum atendimento registrado." />
                   {!historyQuery.isError && history.map((record) => <Paper key={record.id} withBorder p="lg">
-                    <Group justify="space-between"><Text fw={700}>{record.title}</Text><Text size="xs" c="dimmed">{formatDate(record.date)}</Text></Group>
+                    <Group justify="space-between" align="flex-start">
+                      <div>
+                        <Text fw={700}>{record.title}</Text>
+                        <Text size="xs" c="dimmed">{formatDate(record.date)}</Text>
+                      </div>
+                      {canWrite && (
+                        <Button size="xs" variant="default" onClick={() => openEditor('medical_records', record)}>
+                          Editar
+                        </Button>
+                      )}
+                    </Group>
                     <Text size="sm" mt="xs" style={{ whiteSpace: 'pre-wrap' }}>{record.notes}</Text>
                   </Paper>)}
                 </Stack> : <Text c="dimmed">Seu perfil não permite consultar o histórico clínico.</Text>}

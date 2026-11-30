@@ -404,6 +404,10 @@ test('Integração real com PocketBase isolado (sem alterar server/pb_data)', as
     visit = await clinicService.saveClinical('medical_records', null, { ...author, title: 'Consulta', notes: 'Registro de integração.' });
     vaccine = await clinicService.saveClinical('vaccinations', null, { ...author, name: 'Vacina teste', nextDate: '' });
     prescription = await clinicService.saveClinical('prescriptions', null, { ...author, title: 'Prescrição teste', instructions: 'Instruções de integração.', active: true });
+    visit = await clinicService.saveClinical('medical_records', visit.id, { ...author, title: 'Consulta atualizada', notes: 'Observações atualizadas.' });
+    assert.equal((await clinicService.clinical('medical_records', animal.id))[0].title, 'Consulta atualizada');
+    await assert.rejects(() => reception.collection('medical_records').update(visit.id, { title: 'Indevido' }), denied);
+    await assert.rejects(() => admin.collection('medical_records').update(visit.id, { title: 'Indevido' }), denied);
     await clinicService.saveClinical('vaccinations', vaccine.id, { ...author, name: 'Vacina atualizada', nextDate: today });
     await clinicService.saveClinical('prescriptions', prescription.id, { ...author, title: 'Prescrição teste', instructions: 'Instruções atualizadas.', active: false });
     assert.equal((await clinicService.clinical('vaccinations', animal.id))[0].name, 'Vacina atualizada');
@@ -495,7 +499,7 @@ test('Integração real com PocketBase isolado (sem alterar server/pb_data)', as
     assert.equal((await independent.collection('tutors').getOne(tutor.id)).cpf, '39053344705');
     assert.equal((await independent.collection('animals').getOne(animal.id)).name, 'Animal atualizado');
     assert.equal((await independent.collection('payments').getOne(payment.id)).amountCents, 3030);
-    assert.equal((await independent.collection('medical_records').getOne(visit.id)).title, 'Consulta');
+    assert.equal((await independent.collection('medical_records').getOne(visit.id)).title, 'Consulta atualizada');
     assert.equal((await independent.collection('vaccinations').getOne(vaccine.id)).name, 'Vacina atualizada');
     assert.equal((await independent.collection('prescriptions').getOne(prescription.id)).active, false);
     assert.equal((await independent.collection('appointments').getFullList()).length, appointments);
