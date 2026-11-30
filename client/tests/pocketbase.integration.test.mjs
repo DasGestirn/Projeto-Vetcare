@@ -97,7 +97,9 @@ test('Integração real com PocketBase isolado (sem alterar server/pb_data)', as
     await assert.rejects(() => userService.createUser(data), (error) => error.status === 400);
     await assert.rejects(() => userService.updateUser(created.id, { ...data, passwordConfirm: 'diferente' }), /senhas não coincidem/);
     await userService.updateUser(created.id, { ...data, password: 'updated12345', passwordConfirm: 'updated12345' });
+    independent.authStore.clear();
     await assert.rejects(() => independent.collection('users').authWithPassword(data.email, data.password));
+    independent.authStore.clear();
     await independent.collection('users').authWithPassword(data.email, 'updated12345');
     await userService.deleteUser(created.id);
     await assert.rejects(() => admin.collection('users').getOne(created.id), (error) => error.status === 404);
