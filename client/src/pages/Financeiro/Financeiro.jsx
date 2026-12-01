@@ -5,14 +5,9 @@ import { PageHeader } from '../../components/PageHeader/PageHeader';
 import { QueryState } from '../../components/QueryState';
 import { useClinicQuery } from '../../hooks/useClinic';
 import { clinicService } from '../../services/clinicService.js';
-import { dateKey, financialSummary, formatDate, formatMoney } from '../../utils/format.js';
+import { financialSummary, formatMoney, monthBounds, shiftDate } from '../../utils/format.js';
+import { buildFinancialReport, downloadCsv } from '../../utils/reports.js';
 import classes from './Financeiro.module.css';
-
-function csvCell(value) {
-  const text = String(value);
-  const safe = /^[=+@-]/.test(text) ? "'" + text : text;
-  return '"' + safe.replaceAll('"', '""') + '"';
-}
 
 export function Financeiro() {
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
@@ -29,20 +24,13 @@ export function Financeiro() {
   ];
   const maxRevenue = Math.max(...summary.weeks, 1);
   const moveMonth = (offset) => setMonth((current) => new Date(current.getFullYear(), current.getMonth() + offset, 1));
+  // REQ 17 — o relatório financeiro do mês usa o mesmo montador da tela de Relatórios.
   const report = () => {
-    const rows = [
-      ['Relatório financeiro', month.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })],
-      ...metrics.map(({ label, value }) => [label, value]), [],
-      ['Data', 'Tutor', 'Valor (R$)', 'Status'],
-      ...summary.payments.map((payment) => [formatDate(payment.date), payment.expand?.tutor?.name || '', (payment.amountCents / 100).toFixed(2).replace('.', ','), payment.status]),
-    ];
-    const csv = rows.map((row) => row.map(csvCell).join(';')).join('\r\n');
-    const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' }));
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `financeiro-${dateKey(month).slice(0, 7)}.csv`;
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const { start, end } = monthBounds(month);
+    const { filename, rows } = buildFinancialReport({
+      start, end: shiftDate(-1, new Date(`${end}T12:00:00`)), payments: summary.payments, visits: visitsQuery.data || [],
+    });
+    downloadCsv(filename, rows);
   };
   return (
     <>

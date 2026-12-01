@@ -4,6 +4,8 @@ import {
   IconPaw,
   IconClipboardList,
   IconReportMoney,
+  IconBell,
+  IconFileAnalytics,
   IconUsers,
   IconLogout,
   IconUser
@@ -13,7 +15,8 @@ import { useAuth } from '../../context/AuthContext';
 import classes from './Sidebar.module.css';
 
 // Mapeamento de rotas e permissões por perfil (RBAC):
-// recepcao -> Agenda + Registros | veterinario -> Agenda + Prontuários + Registros | administracao -> Registros + Financeiro + Usuários
+// todos -> Agenda + Prontuários + Registros + Relatórios | administracao e recepcao -> Notificações
+// administracao -> Financeiro + Usuários
 const navigationData = [
   {
     link: '/agenda',
@@ -34,10 +37,22 @@ const navigationData = [
     roles: ['administracao', 'recepcao', 'veterinario']
   },
   {
+    link: '/notificacoes',
+    label: 'Notificações',
+    icon: IconBell,
+    roles: ['administracao', 'recepcao']
+  },
+  {
     link: '/financeiro',
     label: 'Financeiro',
     icon: IconReportMoney,
     roles: ['administracao']
+  },
+  {
+    link: '/relatorios',
+    label: 'Relatórios',
+    icon: IconFileAnalytics,
+    roles: ['administracao', 'recepcao', 'veterinario']
   },
   { 
     link: '/usuarios', 
