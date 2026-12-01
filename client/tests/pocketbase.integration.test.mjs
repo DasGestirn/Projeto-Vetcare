@@ -15,6 +15,9 @@ import { clinicService } from '../src/services/clinicService.js';
 import { requireRole, guestLoader } from '../src/utils/authLoaders.js';
 import { dateKey, financialSummary, formatCpf, formatPhone, monthBounds, onlyDigits } from '../src/utils/format.js';
 import { appointmentMessage, notificationOutcome, vaccinationMessage } from '../src/utils/notifications.js';
+import {
+  buildClinicalReport, buildFinancialReport, buildGeneralReport, buildOperationalReport, csvCell, toCsv,
+} from '../src/utils/reports.js';
 import { getErrorMessage } from '../src/utils/pocketbaseErrors.js';
 import { isValidCpf, isValidCrmv, isValidPhone, normalizeCrmv } from '../src/utils/validation.js';
 
@@ -567,6 +570,39 @@ test('Integração real com PocketBase isolado (sem alterar server/pb_data)', as
     }
   });
 
+  await t.test('REQ 17 — Cada perfil monta só os relatórios que o RBAC permite, com dados reais do período', async () => {
+    const start = shiftDays(-30);
+    const end = tomorrow;
+    as(admin);
+    const [tutors, animals, appointments, records, vaccinations, payments] = await Promise.all([
+      clinicService.tutors(), clinicService.animals(), clinicService.appointments(start, end),
+      clinicService.medicalRecordsByPeriod(start, end), clinicService.vaccinationsByPeriod(start, end), clinicService.paymentsByPeriod(start, end),
+    ]);
+    const general = buildGeneralReport({ start, end, tutors, animals, appointments, records, vaccinations, payments });
+    assert.deepEqual([general.summary.received, general.summary.pending], [3030, 0]);
+    assert.equal(general.summary.visits, records.length);
+    assert.ok(general.summary.visits >= 1 && general.summary.vaccines >= 1);
+    assert.equal(general.summary.scheduled + general.summary.canceled, appointments.length);
+    assert.equal(records[0].expand.animal.expand.tutor.id, tutor.id);
+    const financial = buildFinancialReport({ start, end, payments, visits: await clinicService.medicalRecordsByPeriod(start, end, { fields: 'id,date' }) });
+    assert.deepEqual(financial.summary, { received: 3030, pending: 0, visits: records.length, payments: payments.length });
+
+    // Recepção: relatório operacional; não lê atendimentos.
+    as(reception);
+    const operational = buildOperationalReport({ start, end, appointments: await clinicService.appointments(start, end) });
+    assert.equal(operational.summary.total, appointments.length);
+    assert.deepEqual(await clinicService.medicalRecordsByPeriod(start, end), []);
+    // Veterinário: relatório clínico; não lê pagamentos.
+    as(vet);
+    const clinical = buildClinicalReport({
+      start, end, records: await clinicService.medicalRecordsByPeriod(start, end),
+      vaccinations: await clinicService.vaccinationsByPeriod(start, end), animals: await clinicService.animals(),
+    });
+    assert.equal(clinical.summary.visits, records.length);
+    assert.equal(clinical.summary.vaccines, vaccinations.length);
+    assert.deepEqual(await clinicService.paymentsByPeriod(start, end), []);
+  });
+
   await t.test('Acesso anônimo não expõe dados nem permite escrita', async () => {
     assert.equal((await anonymous.collection('animals').getList(1, 10)).totalItems, 0);
     await assert.rejects(() => anonymous.collection('tutors').create({ name: 'Indevido' }), denied);
@@ -658,6 +694,58 @@ test('REQ 16 — Textos-padrão dos lembretes e resultado exibido à recepção'
   assert.match(vaccinationMessage({ tutorName: 'Marina', animalName: 'Thor', vaccineName: 'V10', nextDate: '2026-12-10', today: '2026-12-01' }), /V10 de Thor está prevista para 10\/12\/2026/);
   assert.match(vaccinationMessage({ tutorName: 'Marina', animalName: 'Thor', vaccineName: 'V10', nextDate: '2026-11-10', today: '2026-12-01' }), /estava prevista para 10\/11\/2026/);
   assert.match(notificationOutcome({ status: 'Registrada', recipientEmail: '' }, '(71) 3333-4444'), /não tem e-mail cadastrado\. Avise o tutor pelo telefone \(71\) 3333-4444/);
+});
+
+test('REQ 17 — Relatórios filtram o período, somam os totais e neutralizam fórmulas no CSV', () => {
+  assert.equal(csvCell('=HYPERLINK("x")'), '"\'=HYPERLINK(""x"")"');
+  for (const value of ['+1', '-1', '@SUM(A1)', '\tx', '\rx']) assert.ok(csvCell(value).startsWith('"\''), value);
+  assert.deepEqual([csvCell(null), csvCell(undefined), csvCell(12), csvCell('Thor')], ['""', '""', '"12"', '"Thor"']);
+  assert.equal(toCsv([['a', 'b'], ['c']]), '"a";"b"\r\n"c"');
+
+  const start = '2026-11-01';
+  const end = '2026-11-30';
+  const vet = { name: 'Dra. Emily' };
+  const appointments = [
+    { date: '2026-11-03', time: '10:00', status: 'Agendada', type: 'Consulta', expand: { veterinarian: vet, animal: { name: 'Thor' }, tutor: { name: 'Marina' } } },
+    { date: '2026-11-03', time: '09:00', status: 'Cancelada', type: 'Retorno', expand: { veterinarian: vet, animal: { name: 'Mel' }, tutor: { name: '=cmd' } } },
+    { date: '2026-12-01', time: '09:00', status: 'Agendada', type: 'Consulta', expand: { veterinarian: vet } },
+  ];
+  const operational = buildOperationalReport({ start, end, appointments });
+  assert.equal(operational.filename, 'relatorio-operacional-2026-11-01-a-2026-11-30.csv');
+  assert.deepEqual(operational.summary, { scheduled: 1, canceled: 1, total: 2 });
+  assert.deepEqual(operational.rows.slice(0, 2), [['Relatório operacional'], ['Período', '01/11/2026 a 30/11/2026']]);
+  assert.deepEqual(operational.rows.find((row) => row[0] === 'Dra. Emily'), ['Dra. Emily', 1, 1]);
+  assert.deepEqual(operational.rows.at(-2), ['03/11/2026', '09:00', 'Dra. Emily', 'Mel', '=cmd', 'Retorno', 'Cancelada']);
+  assert.match(toCsv(operational.rows), /"'=cmd"/);
+
+  const payments = [
+    { date: '2026-11-05', amountCents: 1010, status: 'Pago', expand: { tutor: { name: 'Marina' } } },
+    { date: '2026-11-06', amountCents: 500, status: 'Pendente', expand: { tutor: { name: 'Rita' } } },
+    { date: '2026-10-31', amountCents: 999, status: 'Pago', expand: { tutor: { name: 'Fora' } } },
+  ];
+  const financial = buildFinancialReport({ start, end, payments, visits: [{ date: '2026-11-02' }, { date: '2026-12-02' }] });
+  assert.deepEqual(financial.summary, { received: 1010, pending: 500, visits: 1, payments: 2 });
+  assert.deepEqual(financial.rows.find((row) => row[0] === 'Receita recebida (R$)'), ['Receita recebida (R$)', '10,10']);
+  assert.deepEqual(financial.rows.at(-1), ['06/11/2026', 'Rita', '5,00', 'Pendente']);
+
+  const records = [{ date: '2026-11-02', title: 'Consulta', notes: 'Sem alterações', expand: { animal: { name: 'Thor', expand: { tutor: { name: 'Marina' } } }, veterinarian: vet } }];
+  const vaccinations = [{ date: '2026-11-10', name: 'V10', nextDate: '2027-11-10', expand: { animal: { name: 'Thor' }, veterinarian: vet } }];
+  const animals = [
+    { species: 'Cão', active: true, created: '2026-11-04 12:00:00.000Z' },
+    { species: 'Gato', active: false, created: '2026-01-01 12:00:00.000Z' },
+    { species: 'Cão', active: true, created: '2026-10-01 12:00:00.000Z' },
+  ];
+  const clinical = buildClinicalReport({ start, end, records, vaccinations, animals });
+  assert.deepEqual(clinical.summary, { visits: 1, vaccines: 1, animals: 3 });
+  for (const row of [['Animais ativos', 2], ['Animais cadastrados no período', 1], ['Cão', 2], ['Gato', 1]]) {
+    assert.ok(clinical.rows.some((candidate) => candidate[0] === row[0] && candidate[1] === row[1]), row[0]);
+  }
+  assert.deepEqual(clinical.rows.at(-1), ['10/11/2026', 'Thor', 'V10', '10/11/2027', 'Dra. Emily']);
+
+  const general = buildGeneralReport({ start, end, tutors: [{}, {}], animals, appointments, records, vaccinations, payments });
+  assert.deepEqual(general.summary, { scheduled: 1, canceled: 1, total: 2, visits: 1, vaccines: 1, received: 1010, pending: 500 });
+  assert.deepEqual(general.rows.find((row) => row[0] === 'Tutores cadastrados'), ['Tutores cadastrados', 2]);
+  assert.deepEqual(general.rows.at(-1), ['Dra. Emily', 1, 1]);
 });
 
 test('Datas locais e limites de mês não dependem de conversão UTC', () => {

@@ -9,6 +9,7 @@ import { MainLayout } from './components/Layout/MainLayout';
 import { requireRole, guestLoader } from './utils/authLoaders';
 import { Users } from './pages/Users/Users';
 import { Notificacoes } from './pages/Notificacoes/Notificacoes';
+import { Relatorios } from './pages/Relatorios/Relatorios';
 import { RouteError } from './components/RouteError';
 
 function RouteLoading() {
@@ -62,7 +63,11 @@ const router = createBrowserRouter([
         element: <Financeiro />,
         loader: requireRole(['administracao']),
       },
-
+      {
+        path: "/relatorios",
+        element: <Relatorios />,
+        loader: requireRole(['administracao', 'recepcao', 'veterinario']),
+      },
       {
         path: "/usuarios",
         element: <Users />,

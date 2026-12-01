@@ -61,4 +61,18 @@ export const clinicService = {
     sort: 'nextDate,created', expand: 'animal,animal.tutor', ...options,
   }),
 
+  // REQ 17 — Dados dos relatórios por período (datas YYYY-MM-DD, limites inclusivos).
+  // As regras de acesso de cada coleção continuam valendo: quem não pode ler recebe a lista vazia.
+  paymentsByPeriod: (start, end, options) => list('payments', {
+    filter: pb.filter('date >= {:start} && date <= {:end}', { start, end }),
+    sort: 'date,created', expand: 'tutor', ...options,
+  }),
+  medicalRecordsByPeriod: (start, end, options) => list('medical_records', {
+    filter: pb.filter('date >= {:start} && date <= {:end}', { start, end }),
+    sort: 'date,created', expand: 'animal,animal.tutor,veterinarian', ...options,
+  }),
+  vaccinationsByPeriod: (start, end, options) => list('vaccinations', {
+    filter: pb.filter('date >= {:start} && date <= {:end}', { start, end }),
+    sort: 'date,created', expand: 'animal,veterinarian', ...options,
+  }),
 };
