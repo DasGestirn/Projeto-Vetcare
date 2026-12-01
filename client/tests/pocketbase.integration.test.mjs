@@ -692,6 +692,7 @@ test('Integração real com PocketBase isolado (sem alterar server/pb_data)', as
     assert.equal((await independent.collection('appointments').getFullList()).length, appointments);
     assert.equal((await independent.collection('notifications').getFullList()).length, notifications);
   });
+});
 
 test('REQ 04 — Máscaras e validações de CPF e telefone no frontend', () => {
   assert.equal(onlyDigits('(71) 9.87-65'), '7198765');
@@ -783,4 +784,4 @@ test('REQ 17 — Relatórios filtram o período, somam os totais e neutralizam f
 test('Datas locais e limites de mês não dependem de conversão UTC', () => {
   assert.equal(dateKey(new Date(2026, 0, 1)), '2026-01-01');
   assert.deepEqual(monthBounds(new Date(2026, 11, 31)), { start: '2026-12-01', end: '2027-01-01' });
-})});
+});
