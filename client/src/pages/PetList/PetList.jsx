@@ -13,42 +13,6 @@ import { animalAge, dateKey, formatDate } from '../../utils/format.js';
 
 const thStyle = { fontSize: 13, fontWeight: 700, color: 'var(--vc-muted)' };
 
-function printPrescription(animal, record) {
-  const popup = window.open('', '_blank', 'width=720,height=600');
-  if (!popup) return;
-  const doc = popup.document;
-  doc.title = `Prescrição - ${animal.name}`;
-
-  const style = doc.createElement('style');
-  style.textContent = `
-    body { font-family: system-ui, sans-serif; padding: 32px; color: #1a1b1e; line-height: 1.5; }
-    h1 { color: #11766d; margin: 0 0 4px; font-size: 22px; }
-    .meta { color: #5c5f66; font-size: 13px; margin-bottom: 20px; border-bottom: 1px solid #dee2e6; padding-bottom: 12px; }
-    .title { font-weight: 700; font-size: 16px; margin-bottom: 8px; }
-    .body { white-space: pre-wrap; background: #f8f9fa; padding: 16px; border-radius: 6px; border: 1px solid #e9ecef; }
-  `;
-  doc.head.appendChild(style);
-
-  const h1 = doc.createElement('h1');
-  h1.textContent = 'VetCare — Prescrição Veterinária';
-
-  const meta = doc.createElement('div');
-  meta.className = 'meta';
-  meta.textContent = `Paciente: ${animal.name} (${animal.species}${animal.breed ? ` · ${animal.breed}` : ''}) | Tutor: ${animal.expand?.tutor?.name || '—'} | Data: ${formatDate(record.date)} | Status: ${record.active ? 'Ativa' : 'Inativa'}`;
-
-  const title = doc.createElement('div');
-  title.className = 'title';
-  title.textContent = record.title;
-
-  const body = doc.createElement('div');
-  body.className = 'body';
-  body.textContent = record.instructions;
-
-  doc.body.append(h1, meta, title, body);
-  popup.focus();
-  popup.print();
-}
-
 function AnimalDetail({ animal, onBack }) {
   const { user } = useAuth();
   const canWrite = user?.role === 'veterinario';
@@ -77,10 +41,18 @@ function AnimalDetail({ animal, onBack }) {
     }] : []),
     { name: editor.collection === 'vaccinations' ? 'name' : 'title', label: editor.collection === 'vaccinations' ? 'Vacina' : 'Título', required: true },
     { name: 'date', label: 'Data', type: 'date', required: true, max: dateKey() },
-    ...(editor.collection === 'vaccinations' ? [{ name: 'nextDate', label: 'Previsão da próxima dose', type: 'date' }] : [
-      { name: editor.collection === 'prescriptions' ? 'instructions' : 'notes', label: editor.collection === 'prescriptions' ? 'Prescrição' : 'Observações do atendimento', type: 'textarea', required: true, minRows: 4 },
-    ]),
-    ...(editor.collection === 'prescriptions' ? [{ name: 'active', label: 'Ativa', type: 'checkbox' }] : []),
+    ...(editor.collection === 'vaccinations'
+      ? [{ name: 'nextDate', label: 'Previsão da próxima dose', type: 'date' }]
+      : editor.collection === 'prescriptions'
+        ? [
+            { name: 'instructions', label: 'Prescrição', type: 'textarea', required: true, minRows: 4 },
+            { name: 'active', label: 'Ativa', type: 'checkbox' },
+          ]
+        : [
+            { name: 'diagnosis', label: 'Diagnóstico', type: 'textarea', minRows: 3, maxLength: 2000 },
+            { name: 'procedures', label: 'Procedimentos realizados', type: 'textarea', minRows: 3, maxLength: 5000 },
+            { name: 'notes', label: 'Observações do atendimento', type: 'textarea', required: true, minRows: 4, maxLength: 10000 },
+          ]),
   ] : [];
 
   return (
@@ -114,7 +86,10 @@ function AnimalDetail({ animal, onBack }) {
                     <Group justify="space-between" align="flex-start">
                       <div>
                         <Text fw={700}>{record.title}</Text>
-                        <Text size="xs" c="dimmed">{formatDate(record.date)}</Text>
+                        <Text size="xs" c="dimmed">
+                          {formatDate(record.date)}
+                          {record.expand?.veterinarian?.name ? ` · ${record.expand.veterinarian.name}` : ''}
+                        </Text>
                       </div>
                       {canWrite && (
                         <Button size="xs" variant="default" onClick={() => openEditor('medical_records', record)}>
@@ -122,7 +97,22 @@ function AnimalDetail({ animal, onBack }) {
                         </Button>
                       )}
                     </Group>
-                    <Text size="sm" mt="xs" style={{ whiteSpace: 'pre-wrap' }}>{record.notes}</Text>
+                    {record.diagnosis && (
+                      <div style={{ marginTop: 8 }}>
+                        <Text size="xs" fw={700} c="dimmed">Diagnóstico</Text>
+                        <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{record.diagnosis}</Text>
+                      </div>
+                    )}
+                    {record.procedures && (
+                      <div style={{ marginTop: 8 }}>
+                        <Text size="xs" fw={700} c="dimmed">Procedimentos realizados</Text>
+                        <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{record.procedures}</Text>
+                      </div>
+                    )}
+                    <div style={{ marginTop: 8 }}>
+                      <Text size="xs" fw={700} c="dimmed">Observações</Text>
+                      <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{record.notes}</Text>
+                    </div>
                   </Paper>)}
                 </Stack> : <Text c="dimmed">Seu perfil não permite consultar o histórico clínico.</Text>}
               </Tabs.Panel>
@@ -134,25 +124,14 @@ function AnimalDetail({ animal, onBack }) {
                 </Paper>
               </Tabs.Panel>
               <Tabs.Panel value="prescricoes" pt="md">
-                <Stack>
+                <Paper withBorder p="lg">
+                  <Text fw={700} mb="xs">Prescrições</Text>
                   <QueryState query={prescriptionsQuery} empty={prescriptions.length === 0} emptyMessage="Nenhuma prescrição registrada." />
-                  {!prescriptionsQuery.isError && prescriptions.map((record) => (
-                    <Paper key={record.id} withBorder p="lg">
-                      <Group justify="space-between" align="flex-start" mb="xs">
-                        <div>
-                          <Text fw={700}>{record.title}</Text>
-                          <Text size="xs" c="dimmed">
-                            {formatDate(record.date)} · {record.active ? 'Ativa' : 'Inativa'}
-                          </Text>
-                        </div>
-                        <Button size="xs" variant="default" onClick={() => printPrescription(animal, record)}>
-                          Imprimir
-                        </Button>
-                      </Group>
-                      <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{record.instructions}</Text>
-                    </Paper>
-                  ))}
-                </Stack>
+                  {!prescriptionsQuery.isError && prescriptions.map((record) => <div key={record.id}>
+                    <Text fw={600} size="sm">{record.title} · {formatDate(record.date)} · {record.active ? 'Ativa' : 'Inativa'}</Text>
+                    <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>{record.instructions}</Text>
+                  </div>)}
+                </Paper>
               </Tabs.Panel>
             </Tabs>
           </Stack>
@@ -184,12 +163,17 @@ function AnimalDetail({ animal, onBack }) {
       </Grid>
       {editor && <RecordForm key={`${editor.collection}-${editor.record?.id || 'new'}`} opened onClose={() => setEditor(null)}
         title={`${editor.record ? 'Editar' : 'Registrar'} ${names[editor.collection]}`} fields={fields}
-        initialValues={{ name: '', title: '', notes: '', instructions: '', date: dateKey(), nextDate: '', active: true, ...editor.record, recordId: editor.record?.id || '' }}
+        initialValues={{ name: '', title: '', diagnosis: '', procedures: '', notes: '', instructions: '', date: dateKey(), nextDate: '', active: true, ...editor.record, recordId: editor.record?.id || '' }}
         save={(data) => clinicService.saveClinical(editor.collection, data.recordId || undefined, {
           animal: animal.id, veterinarian: data.veterinarian || user.id, date: data.date,
           ...(editor.collection === 'vaccinations' ? { name: data.name.trim(), nextDate: data.nextDate || '' }
             : editor.collection === 'prescriptions' ? { title: data.title.trim(), instructions: data.instructions.trim(), active: data.active }
-              : { title: data.title.trim(), notes: data.notes.trim() }),
+              : {
+                  title: data.title.trim(),
+                  diagnosis: (data.diagnosis || '').trim(),
+                  procedures: (data.procedures || '').trim(),
+                  notes: data.notes.trim(),
+                }),
         })} onSaved={() => setFeedback('Registro salvo.')} />}
     </>
   );

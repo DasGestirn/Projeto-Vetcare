@@ -435,21 +435,50 @@ test('Integração real com PocketBase isolado (sem alterar server/pb_data)', as
     await assert.rejects(() => anonymous.collection('appointments').create({ ...base, time: '16:00', status: 'Agendada' }), denied);
   });
 
-  await t.test('Atendimentos, vacinas e prescrições reais respeitam os perfis de leitura e escrita', async () => {
+  await t.test('REQ 11 — Atendimentos, vacinas e prescrições reais respeitam os perfis de leitura e escrita', async () => {
     as(vet);
     const author = { animal: animal.id, veterinarian: vet.authStore.record.id, date: today };
-    visit = await clinicService.saveClinical('medical_records', null, { ...author, title: 'Consulta', notes: 'Registro de integração.' });
+    visit = await clinicService.saveClinical('medical_records', null, {
+      ...author,
+      title: '  Consulta   clínica ',
+      diagnosis: '  Otite   externa bilateral  ',
+      procedures: '  Otoscopia   e limpeza auricular  ',
+      notes: '  Registro de integração.  ',
+    });
+    assert.deepEqual(
+      [visit.title, visit.diagnosis, visit.procedures, visit.notes],
+      ['Consulta clínica', 'Otite externa bilateral', 'Otoscopia e limpeza auricular', 'Registro de integração.'],
+    );
+
     vaccine = await clinicService.saveClinical('vaccinations', null, { ...author, name: 'Vacina teste', nextDate: '' });
     prescription = await clinicService.saveClinical('prescriptions', null, { ...author, title: 'Prescrição teste', instructions: 'Instruções de integração.', active: true });
-    visit = await clinicService.saveClinical('medical_records', visit.id, { ...author, title: 'Consulta atualizada', notes: 'Observações atualizadas.' });
-    assert.equal((await clinicService.clinical('medical_records', animal.id))[0].title, 'Consulta atualizada');
+    visit = await clinicService.saveClinical('medical_records', visit.id, {
+      ...author,
+      title: 'Consulta atualizada',
+      diagnosis: 'Otite externa em remissão',
+      procedures: 'Reavaliação otoscópica',
+      notes: 'Observações atualizadas.',
+    });
+    const loadedVisit = (await clinicService.clinical('medical_records', animal.id))[0];
+    assert.deepEqual(
+      [loadedVisit.title, loadedVisit.diagnosis, loadedVisit.procedures, loadedVisit.notes],
+      ['Consulta atualizada', 'Otite externa em remissão', 'Reavaliação otoscópica', 'Observações atualizadas.'],
+    );
+
+    // Administração lê prontuário completo, mas não cria nem edita.
+    const adminVisit = await admin.collection('medical_records').getOne(visit.id);
+    assert.deepEqual([adminVisit.diagnosis, adminVisit.procedures], ['Otite externa em remissão', 'Reavaliação otoscópica']);
     await assert.rejects(() => reception.collection('medical_records').update(visit.id, { title: 'Indevido' }), denied);
-    await assert.rejects(() => admin.collection('medical_records').update(visit.id, { title: 'Indevido' }), denied);
+    await assert.rejects(() => admin.collection('medical_records').update(visit.id, { title: 'Indevido', diagnosis: 'Indevido' }), denied);
+
     await clinicService.saveClinical('vaccinations', vaccine.id, { ...author, name: 'Vacina atualizada', nextDate: today });
     await clinicService.saveClinical('prescriptions', prescription.id, { ...author, title: 'Prescrição teste', instructions: 'Instruções atualizadas.', active: false });
     assert.equal((await clinicService.clinical('vaccinations', animal.id))[0].name, 'Vacina atualizada');
     assert.equal((await clinicService.clinical('prescriptions', animal.id))[0].active, false);
+
+    // Recepção não lê histórico clínico, mas lê vacinas e prescrições.
     await assert.rejects(() => reception.collection('medical_records').getOne(visit.id), denied);
+    assert.equal((await reception.collection('medical_records').getList(1, 10)).totalItems, 0);
     assert.equal((await reception.collection('vaccinations').getOne(vaccine.id)).id, vaccine.id);
     assert.equal((await reception.collection('prescriptions').getOne(prescription.id)).id, prescription.id);
     await assert.rejects(() => reception.collection('vaccinations').create({ ...author, name: 'Indevida' }), denied);
@@ -653,13 +682,16 @@ test('Integração real com PocketBase isolado (sem alterar server/pb_data)', as
     assert.equal((await independent.collection('tutors').getOne(tutor.id)).cpf, '39053344705');
     assert.equal((await independent.collection('animals').getOne(animal.id)).name, 'Animal atualizado');
     assert.equal((await independent.collection('payments').getOne(payment.id)).amountCents, 3030);
-    assert.equal((await independent.collection('medical_records').getOne(visit.id)).title, 'Consulta atualizada');
+    const persistedVisit = await independent.collection('medical_records').getOne(visit.id);
+    assert.deepEqual(
+      [persistedVisit.title, persistedVisit.diagnosis, persistedVisit.procedures, persistedVisit.notes],
+      ['Consulta atualizada', 'Otite externa em remissão', 'Reavaliação otoscópica', 'Observações atualizadas.'],
+    );
     assert.equal((await independent.collection('vaccinations').getOne(vaccine.id)).name, 'Vacina atualizada');
     assert.equal((await independent.collection('prescriptions').getOne(prescription.id)).active, false);
     assert.equal((await independent.collection('appointments').getFullList()).length, appointments);
     assert.equal((await independent.collection('notifications').getFullList()).length, notifications);
   });
-});
 
 test('REQ 04 — Máscaras e validações de CPF e telefone no frontend', () => {
   assert.equal(onlyDigits('(71) 9.87-65'), '7198765');
@@ -751,4 +783,4 @@ test('REQ 17 — Relatórios filtram o período, somam os totais e neutralizam f
 test('Datas locais e limites de mês não dependem de conversão UTC', () => {
   assert.equal(dateKey(new Date(2026, 0, 1)), '2026-01-01');
   assert.deepEqual(monthBounds(new Date(2026, 11, 31)), { start: '2026-12-01', end: '2027-01-01' });
-});
+})});
