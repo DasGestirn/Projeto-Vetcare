@@ -8,6 +8,7 @@ import { Financeiro } from './pages/Financeiro/Financeiro';
 import { MainLayout } from './components/Layout/MainLayout';
 import { requireRole, guestLoader } from './utils/authLoaders';
 import { Users } from './pages/Users/Users';
+import { Notificacoes } from './pages/Notificacoes/Notificacoes';
 import { RouteError } from './components/RouteError';
 
 function RouteLoading() {
@@ -52,10 +53,16 @@ const router = createBrowserRouter([
         loader: requireRole(['administracao', 'recepcao', 'veterinario']),
       },
       {
+        path: "/notificacoes",
+        element: <Notificacoes />,
+        loader: requireRole(['administracao', 'recepcao']),
+      },
+      {
         path: "/financeiro",
         element: <Financeiro />,
         loader: requireRole(['administracao']),
       },
+
       {
         path: "/usuarios",
         element: <Users />,

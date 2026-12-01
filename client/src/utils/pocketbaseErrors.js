@@ -4,6 +4,7 @@ const FIELD_LABELS = {
   amountCents: 'Valor', phone: 'Telefone', title: 'Título', notes: 'Observações', instructions: 'Prescrição',
   nextDate: 'Próxima dose', birthDate: 'Data de nascimento', cpf: 'CPF', address: 'Endereço',
   species: 'Espécie', breed: 'Raça', sex: 'Sexo', crmv: 'CRMV', specialty: 'Especialidade', type: 'Tipo de atendimento',
+  kind: 'Tipo de notificação', appointment: 'Consulta', vaccination: 'Vacina', message: 'Mensagem',
 };
 
 export function getErrorMessage(error, fallback = 'Não foi possível concluir a operação.') {

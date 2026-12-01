@@ -49,4 +49,16 @@ export const clinicService = {
   }),
   cancel: (id) => pb.collection('appointments').update(id, { status: 'Cancelada' }),
   saveClinical: (collection, id, data) => save(collection, id, data),
+
+  // REQ 16 — Notificações. Tutor, animal, data de referência, destinatário, autor e situação do envio
+  // são preenchidos pelo backend a partir da consulta ou da vacina informada.
+  notifications: (options) => list('notifications', { sort: '-created', expand: 'tutor,animal', ...options }),
+  notify: ({ kind, appointment, vaccination, message }) => pb.collection('notifications').create({
+    kind, message: message.trim(), ...(kind === 'Consulta' ? { appointment } : { vaccination }),
+  }),
+  vaccinationsDue: (start, end, options) => list('vaccinations', {
+    filter: pb.filter('nextDate >= {:start} && nextDate <= {:end}', { start, end }),
+    sort: 'nextDate,created', expand: 'animal,animal.tutor', ...options,
+  }),
+
 };

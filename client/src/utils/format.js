@@ -3,6 +3,20 @@ export function dateKey(date = new Date()) {
 }
 
 export const formatDate = (value) => value ? value.slice(0, 10).split('-').reverse().join('/') : '—';
+
+// Data e hora locais de um carimbo do PocketBase ("2026-12-01 18:05:00.000Z").
+export function formatDateTime(value) {
+  if (!value) return '—';
+  const date = new Date(value.replace(' ', 'T'));
+  if (Number.isNaN(date.getTime())) return '—';
+  return `${formatDate(dateKey(date))} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+export function shiftDate(days, from = new Date()) {
+  const date = new Date(from);
+  date.setDate(date.getDate() + days);
+  return dateKey(date);
+}
 export const formatMoney = (cents = 0) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cents / 100);
 
 export function animalAge(birthDate) {

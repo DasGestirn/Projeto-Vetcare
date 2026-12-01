@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve, join, dirname, basename } from 'node:path';
@@ -14,11 +14,40 @@ import { userService } from '../src/services/userService.js';
 import { clinicService } from '../src/services/clinicService.js';
 import { requireRole, guestLoader } from '../src/utils/authLoaders.js';
 import { dateKey, financialSummary, formatCpf, formatPhone, monthBounds, onlyDigits } from '../src/utils/format.js';
+import { appointmentMessage, notificationOutcome, vaccinationMessage } from '../src/utils/notifications.js';
 import { getErrorMessage } from '../src/utils/pocketbaseErrors.js';
 import { isValidCpf, isValidCrmv, isValidPhone, normalizeCrmv } from '../src/utils/validation.js';
 
 const root = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const executable = process.env.POCKETBASE_BIN || join(root, 'server', process.platform === 'win32' ? 'pocketbase.exe' : 'pocketbase');
+
+// REQ 16 — Servidor SMTP mínimo, só para os testes: aceita qualquer mensagem e guarda o conteúdo recebido.
+async function startSmtpSink() {
+  const messages = [];
+  const server = createServer((socket) => {
+    let buffer = '';
+    let data = null;
+    socket.write('220 vetcare-test ESMTP\r\n');
+    socket.on('data', (chunk) => {
+      buffer += chunk.toString('utf8');
+      for (let end = buffer.indexOf('\r\n'); end >= 0; end = buffer.indexOf('\r\n')) {
+        const line = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        if (data) {
+          if (line === '.') { messages.push(data.join('\n')); data = null; socket.write('250 OK\r\n'); } else data.push(line);
+          continue;
+        }
+        const command = line.slice(0, 4).toUpperCase();
+        if (command === 'EHLO' || command === 'HELO') socket.write('250-vetcare-test\r\n250 8BITMIME\r\n');
+        else if (command === 'DATA') { data = []; socket.write('354 Envie a mensagem\r\n'); }
+        else if (command === 'QUIT') { socket.write('221 Até logo\r\n'); socket.end(); }
+        else socket.write('250 OK\r\n');
+      }
+    });
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  return { port: server.address().port, messages, close: () => new Promise((done) => server.close(done)) };
+}
 
 test('Integração real com PocketBase isolado (sem alterar server/pb_data)', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'vetcare-test-'));
@@ -48,6 +77,9 @@ test('Integração real com PocketBase isolado (sem alterar server/pb_data)', as
     }
     throw new Error('PocketBase não iniciou no prazo esperado.');
   };
+  // Superusuário só para os testes, usado para configurar o SMTP do REQ 16.
+  const superuserLogin = ['superuser@vetcare.test', 'superuser-teste-123'];
+  execFileSync(executable, ['superuser', 'upsert', ...superuserLogin, '--dir', directory], { stdio: 'ignore', windowsHide: true });
   t.after(async () => {
     pb.authStore.clear();
     await stop();
@@ -61,6 +93,8 @@ test('Integração real com PocketBase isolado (sem alterar server/pb_data)', as
   const reception = new PocketBase(url);
   const vet = new PocketBase(url);
   const anonymous = new PocketBase(url);
+  const superuser = new PocketBase(url);
+  await superuser.collection('_superusers').authWithPassword(...superuserLogin);
   await admin.collection('users').authWithPassword('adm.lucio@vetcare.com', 'lucio123456');
   await reception.collection('users').authWithPassword('rec.priscila@vetcare.com', 'priscila123456');
   await vet.collection('users').authWithPassword('vet.emily@vetcare.com', 'emily123456');
@@ -450,6 +484,89 @@ test('Integração real com PocketBase isolado (sem alterar server/pb_data)', as
     await assert.rejects(() => reception.collection('payments').getOne(tempPayment.id), (error) => error.status === 404);
   });
 
+  const nextAppointment = async () => (await clinicService.appointments(tomorrow, tomorrow))
+    .find((record) => record.animal === animal.id && record.status === 'Agendada');
+
+  await t.test('REQ 16 — Notificação chega ao tutor pela consulta ou pela vacina e registra quem enviou', async () => {
+    as(reception);
+    tutor = await clinicService.saveTutor(tutor.id, { ...tutor, email: 'tutor.integracao@vetcare.test' });
+    const appointment = await nextAppointment();
+    assert.ok(appointment);
+    // Campos derivados enviados pelo cliente são ignorados: o backend os preenche a partir da consulta.
+    const created = await reception.collection('notifications').create({
+      kind: 'Consulta', appointment: appointment.id, message: '  Lembrete da consulta  ',
+      tutor: 'tutorforjado123', animal: 'animalforjado12', referenceDate: '2000-01-01', recipientEmail: 'outro@vetcare.test',
+      status: 'Enviada', sentBy: admin.authStore.record.id, sentByName: 'Forjado',
+    });
+    assert.deepEqual(
+      [created.tutor, created.animal, created.referenceDate, created.recipientEmail, created.message, created.status, created.sentBy, created.sentByName],
+      [tutor.id, animal.id, tomorrow, 'tutor.integracao@vetcare.test', 'Lembrete da consulta', 'Registrada', reception.authStore.record.id, reception.authStore.record.name],
+    );
+    const vaccineNotice = await clinicService.notify({ kind: 'Vacinação', vaccination: vaccine.id, message: 'Lembrete da vacina' });
+    assert.deepEqual([vaccineNotice.animal, vaccineNotice.tutor, vaccineNotice.referenceDate, vaccineNotice.appointment],
+      [animal.id, tutor.id, vaccine.nextDate || today, '']);
+    assert.match(notificationOutcome(vaccineNotice, '(71) 98888-8888'), /envio de e-mail não está configurado/);
+
+    const invalid = (field, code) => (error) => error.status === 400 && error.response?.data?.[field]?.code === code;
+    const canceled = (await clinicService.appointments(tomorrow, tomorrow)).find((record) => record.status === 'Cancelada');
+    const canceledError = await clinicService.notify({ kind: 'Consulta', appointment: canceled.id, message: 'Lembrete' }).catch((error) => error);
+    assert.ok(invalid('appointment', 'appointment_canceled')(canceledError));
+    assert.equal(getErrorMessage(canceledError), 'Consulta: A consulta foi cancelada.');
+    await assert.rejects(() => clinicService.notify({ kind: 'Consulta', appointment: '', message: 'Lembrete' }), invalid('appointment', 'validation_required'));
+    await assert.rejects(() => clinicService.notify({ kind: 'Vacinação', vaccination: appointment.id, message: 'Lembrete' }), invalid('vaccination', 'validation_required'));
+    await assert.rejects(() => clinicService.notify({ kind: 'Consulta', appointment: appointment.id, message: '   ' }), invalid('message', 'validation_required'));
+    await assert.rejects(() => reception.collection('notifications').create({ kind: 'Outro', message: 'Lembrete' }), invalid('kind', 'validation_invalid_value'));
+    as(vet);
+    const singleDose = await clinicService.saveClinical('vaccinations', null, { animal: animal.id, veterinarian: vet.authStore.record.id, date: today, name: 'Dose única', nextDate: '' });
+    as(reception);
+    await assert.rejects(() => clinicService.notify({ kind: 'Vacinação', vaccination: singleDose.id, message: 'Lembrete' }), invalid('vaccination', 'no_next_date'));
+
+    // RBAC (docs/RBAC.md): administração e recepção executam; veterinário e anônimo não acessam.
+    as(admin);
+    const listed = (await clinicService.notifications()).find((record) => record.id === created.id);
+    assert.deepEqual([listed.expand.tutor.id, listed.expand.animal.id], [tutor.id, animal.id]);
+    assert.equal((await clinicService.notify({ kind: 'Consulta', appointment: appointment.id, message: 'Lembrete da administração' })).sentBy, admin.authStore.record.id);
+    await assert.rejects(() => admin.collection('notifications').update(created.id, { message: 'Alterada' }), denied);
+    await assert.rejects(() => admin.collection('notifications').delete(created.id), denied);
+    as(vet);
+    await assert.rejects(() => clinicService.notify({ kind: 'Consulta', appointment: appointment.id, message: 'Indevida' }), denied);
+    assert.equal((await clinicService.notifications()).length, 0);
+    await assert.rejects(() => vet.collection('notifications').getOne(created.id), denied);
+    assert.equal((await anonymous.collection('notifications').getList(1, 10)).totalItems, 0);
+    await assert.rejects(() => anonymous.collection('notifications').create({ kind: 'Consulta', appointment: appointment.id, message: 'Indevida' }), denied);
+  });
+
+  await t.test('REQ 16 — Com SMTP configurado o e-mail é enviado; uma falha de envio fica registrada', async () => {
+    const smtp = await startSmtpSink();
+    const closed = createServer();
+    await new Promise((done) => closed.listen(0, '127.0.0.1', done));
+    const closedPort = closed.address().port;
+    await new Promise((done) => closed.close(done));
+    try {
+      await superuser.settings.update({
+        meta: { senderAddress: 'clinica@vetcare.test', senderName: 'VetCare' },
+        smtp: { enabled: true, host: '127.0.0.1', port: smtp.port, tls: false },
+      });
+      as(reception);
+      const appointment = await nextAppointment();
+      const sent = await clinicService.notify({ kind: 'Consulta', appointment: appointment.id, message: 'Lembrete enviado por email' });
+      assert.equal(sent.status, 'Enviada');
+      assert.equal(smtp.messages.length, 1);
+      assert.match(smtp.messages[0], /tutor\.integracao@vetcare\.test/);
+      assert.match(smtp.messages[0], /Lembrete de consulta - VetCare/);
+      assert.match(smtp.messages[0], /Lembrete enviado por email/);
+      assert.equal(notificationOutcome(sent, ''), 'E-mail enviado para tutor.integracao@vetcare.test.');
+
+      await superuser.settings.update({ smtp: { enabled: true, host: '127.0.0.1', port: closedPort, tls: false } });
+      const failed = await clinicService.notify({ kind: 'Consulta', appointment: appointment.id, message: 'Lembrete sem servidor' });
+      assert.equal(failed.status, 'Falha');
+      assert.match(notificationOutcome(failed, '(71) 98888-8888'), /falhou.*\(71\) 98888-8888/);
+    } finally {
+      await superuser.settings.update({ smtp: { enabled: false } });
+      await smtp.close();
+    }
+  });
+
   await t.test('Acesso anônimo não expõe dados nem permite escrita', async () => {
     assert.equal((await anonymous.collection('animals').getList(1, 10)).totalItems, 0);
     await assert.rejects(() => anonymous.collection('tutors').create({ name: 'Indevido' }), denied);
@@ -492,6 +609,7 @@ test('Integração real com PocketBase isolado (sem alterar server/pb_data)', as
 
   await t.test('Dados sobrevivem ao reinício completo do backend', async () => {
     const appointments = (await admin.collection('appointments').getFullList()).length;
+    const notifications = (await admin.collection('notifications').getFullList()).length;
     await stop();
     await start();
     const independent = new PocketBase(url);
@@ -503,6 +621,7 @@ test('Integração real com PocketBase isolado (sem alterar server/pb_data)', as
     assert.equal((await independent.collection('vaccinations').getOne(vaccine.id)).name, 'Vacina atualizada');
     assert.equal((await independent.collection('prescriptions').getOne(prescription.id)).active, false);
     assert.equal((await independent.collection('appointments').getFullList()).length, appointments);
+    assert.equal((await independent.collection('notifications').getFullList()).length, notifications);
   });
 });
 
@@ -529,6 +648,16 @@ test('REQ 06 — Normalização e validação do CRMV no frontend', () => {
   assert.equal(normalizeCrmv(' CRMV/RJ-56 '), 'CRMV-RJ 56');
   for (const crmv of ['CRMV-BA 1234', 'sp 1', 'DF 123456']) assert.ok(isValidCrmv(crmv), crmv);
   for (const crmv of ['CRMV-XX 1234', 'BA 1234567', 'BA', '1234', 'BA 0', '']) assert.ok(!isValidCrmv(crmv), crmv);
+});
+
+test('REQ 16 — Textos-padrão dos lembretes e resultado exibido à recepção', () => {
+  assert.equal(
+    appointmentMessage({ tutorName: 'Marina', animalName: 'Thor', date: '2026-12-03', time: '10:00', type: 'Consulta', veterinarianName: 'Dra. Emily' }),
+    'Olá, Marina! Lembramos que Thor tem atendimento agendado (Consulta) para 03/12/2026 às 10:00 com Dra. Emily na clínica VetCare. Em caso de imprevisto, entre em contato para remarcar.',
+  );
+  assert.match(vaccinationMessage({ tutorName: 'Marina', animalName: 'Thor', vaccineName: 'V10', nextDate: '2026-12-10', today: '2026-12-01' }), /V10 de Thor está prevista para 10\/12\/2026/);
+  assert.match(vaccinationMessage({ tutorName: 'Marina', animalName: 'Thor', vaccineName: 'V10', nextDate: '2026-11-10', today: '2026-12-01' }), /estava prevista para 10\/11\/2026/);
+  assert.match(notificationOutcome({ status: 'Registrada', recipientEmail: '' }, '(71) 3333-4444'), /não tem e-mail cadastrado\. Avise o tutor pelo telefone \(71\) 3333-4444/);
 });
 
 test('Datas locais e limites de mês não dependem de conversão UTC', () => {
